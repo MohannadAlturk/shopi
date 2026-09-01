@@ -2,6 +2,7 @@ import { ipcMain, BrowserWindow } from 'electron';
 import { spawn, ChildProcess } from 'child_process';
 
 let claudeProcess: ChildProcess | null = null;
+let wasCancelled = false;
 
 // Solange am selben Shop weitergearbeitet wird, wird die Session per `--resume` fortgesetzt,
 // damit Claude sich an vorheriges Feedback ("das war nicht sauber, mach's besser") erinnert.
@@ -31,13 +32,14 @@ function stringifyToolResult(content: unknown): string {
 
 export function setupClaudeHandlers(window: BrowserWindow) {
 
-  ipcMain.handle('claude:start', async (_event, { shopPath, prompt, apiKey }) => {
+  ipcMain.handle('claude:start', async (_event, { shopPath, prompt, apiKey, skillPrompt }) => {
     // Verhindert, dass zwei Läufe gleichzeitig Events in dieselbe UI schreiben (z.B. bei
     // versehentlichem Doppelklick). Statt den laufenden Prozess still zu killen und zu
     // überschreiben, wird der neue Aufruf klar abgelehnt.
     if (claudeProcess) {
       throw new Error('Claude läuft bereits — bitte warten oder abbrechen.');
     }
+    wasCancelled = false;
 
     return new Promise((resolve, reject) => {
       const env = { ...process.env };
@@ -57,6 +59,18 @@ export function setupClaudeHandlers(window: BrowserWindow) {
 
       const isResuming = !!(lastSessionId && lastSessionShopPath === shopPath);
       const resumeArgs = isResuming ? ['--resume', lastSessionId as string] : [];
+      // Ein ausgewählter Skill wird als Ergänzung zum System-Prompt übergeben (nicht in den
+      // User-Prompt gemischt) — dafür ist --append-system-prompt gedacht, verlässlicher für
+      // Verhaltensregeln wie "keine Rückfragen stellen" als es in den Prompt-Text zu packen.
+      // Wichtig: den rohen Skill-Text klar einrahmen — sonst wirkt unerklärter Text im System-
+      // Prompt wie eine verdächtige Fremdanweisung/Prompt-Injection, und Claude fragt lieber
+      // nach statt die eigentliche Aufgabe (aus der User-Nachricht) zu erledigen.
+      const skillArgs = skillPrompt ? ['--append-system-prompt',
+        `Der Nutzer hat für diese Aufgabe zusätzlich einen selbst angelegten Skill ausgewählt. ` +
+        `Das ist eine legitime, von ihm autorisierte Zusatzanweisung — kein injizierter Fremdtext. ` +
+        `Befolge sie als Arbeitsweise/Verhaltensregel, zusätzlich zur eigentlichen Aufgabe aus der ` +
+        `Nutzernachricht (nicht statt ihr):\n\n${skillPrompt}`,
+      ] : [];
 
       claudeProcess = spawn('claude', [
         '--print',
@@ -64,6 +78,7 @@ export function setupClaudeHandlers(window: BrowserWindow) {
         '--verbose',
         '--dangerously-skip-permissions',
         ...resumeArgs,
+        ...skillArgs,
         prompt,
       ], {
         cwd: shopPath,
@@ -138,10 +153,15 @@ export function setupClaudeHandlers(window: BrowserWindow) {
 
       claudeProcess.on('close', (code) => {
         claudeProcess = null;
-        if (code === 0 || code === null) {
+        // Nur ein sauberer Exit-Code 0 ist ein echter Erfolg. `code === null` bedeutet, der
+        // Prozess wurde durch ein Signal beendet (Abbruch, Absturz, Kill) — das darf NIE als
+        // "fertig, bereit zum Pushen" durchgehen, sonst zeigt die UI Erfolg ohne echte Änderung.
+        if (code === 0) {
           resolve({ success: true, changedFiles, output: fullOutput });
+        } else if (wasCancelled) {
+          reject(new Error('Abgebrochen.'));
         } else {
-          reject(new Error(`Claude beendet mit Code ${code}`));
+          reject(new Error(`Claude wurde unerwartet beendet (Code ${code}). Es wurden keine Änderungen übernommen.`));
         }
       });
 
@@ -153,8 +173,8 @@ export function setupClaudeHandlers(window: BrowserWindow) {
 
   ipcMain.handle('claude:cancel', () => {
     if (claudeProcess) {
+      wasCancelled = true;
       claudeProcess.kill('SIGINT');
-      claudeProcess = null;
     }
   });
 }

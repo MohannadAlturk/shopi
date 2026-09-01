@@ -37,7 +37,7 @@ export default function ConfirmBar({ phase, onConfirm, onCancel, changedFiles, s
             <span style={{ color: 'var(--text-primary)', fontSize: '14px', fontWeight: 500 }}>
               {changedFiles.length > 0
                 ? `Bereit zum Pushen — ${changedFiles.length} ${changedFiles.length === 1 ? 'Datei' : 'Dateien'} geändert`
-                : 'Claude ist fertig. Änderungen pushen?'}
+                : 'Claude ist fertig, hat aber keine Dateien geändert. Nichts zum Pushen.'}
             </span>
           )}
         </div>
@@ -61,7 +61,7 @@ export default function ConfirmBar({ phase, onConfirm, onCancel, changedFiles, s
             {phase === 'running' ? 'Abbrechen' : 'Verwerfen'}
           </button>
 
-          {phase === 'awaiting' && (
+          {phase === 'awaiting' && changedFiles.length > 0 && (
             <button
               className="btn-gold"
               onClick={onConfirm}

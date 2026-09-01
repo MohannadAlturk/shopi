@@ -5,9 +5,21 @@ export interface CommitEntry {
   author: string;
 }
 
+export interface ShopifyDevStatus {
+  running: boolean;
+  url: string | null;
+  error?: string;
+}
+
+export interface Skill {
+  id: string;
+  name: string;
+  content: string;
+}
+
 export interface ElectronAPI {
   selectShopFolder: () => Promise<string | null>;
-  startClaude: (params: { shopPath: string; prompt: string; apiKey?: string }) => Promise<{
+  startClaude: (params: { shopPath: string; prompt: string; apiKey?: string; skillPrompt?: string }) => Promise<{
     success: boolean;
     changedFiles: string[];
     output: string;
@@ -29,6 +41,17 @@ export interface ElectronAPI {
   setApiKey: (key: string) => Promise<void>;
   getSavedShopPath: () => Promise<string | null>;
   saveShopPath: (shopPath: string) => Promise<void>;
+
+  getStoreDomain: () => Promise<string>;
+  setStoreDomain: (domain: string) => Promise<void>;
+  startShopifyDev: (params: { shopPath: string; storeDomain: string }) => Promise<{ url: string }>;
+  stopShopifyDev: () => Promise<{ success: boolean }>;
+  onShopifyDevStatus: (callback: (data: ShopifyDevStatus) => void) => () => void;
+  openExternal: (url: string) => Promise<void>;
+
+  getSkills: () => Promise<Skill[]>;
+  saveSkill: (skill: { id?: string; name: string; content: string }) => Promise<Skill[]>;
+  deleteSkill: (id: string) => Promise<Skill[]>;
 }
 
 declare global {

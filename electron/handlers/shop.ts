@@ -1,7 +1,7 @@
 import { ipcMain, dialog } from 'electron';
 import Store from 'electron-store';
 
-const store = new Store<{ shopPath: string; apiKey: string }>();
+const store = new Store<{ shopPath: string; apiKey: string; storeDomain: string }>();
 
 export function setupShopHandlers() {
 
@@ -34,5 +34,13 @@ export function setupShopHandlers() {
 
   ipcMain.handle('shop:set-api-key', (_event, key: string) => {
     store.set('apiKey', key);
+  });
+
+  ipcMain.handle('shop:get-store-domain', () => {
+    return store.get('storeDomain', '');
+  });
+
+  ipcMain.handle('shop:set-store-domain', (_event, domain: string) => {
+    store.set('storeDomain', domain);
   });
 }

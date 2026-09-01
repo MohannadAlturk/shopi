@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useAppStore } from '../store/appStore';
 import PromptInput from '../components/PromptInput';
 import LiveOutput from '../components/LiveOutput';
@@ -12,15 +13,23 @@ export default function Editor() {
     setPhase, addOutputLine, setOutputLines, setChangedFiles, setStatusMessage, resetEditorSession,
   } = useAppStore();
 
-  async function handleSubmit(prompt: string) {
+  // Wird bei jedem Submit hochgezählt. Falls währenddessen abgebrochen wird (handleCancel
+  // zählt ebenfalls hoch), erkennt das noch ausstehende `startClaude`-Promise anhand der
+  // veralteten runId, dass sein Ergebnis nicht mehr gilt, und überschreibt den Abbruch nicht
+  // nachträglich mit "fertig"/"Fehler".
+  const runIdRef = useRef(0);
+
+  async function handleSubmit(prompt: string, skillPrompt?: string) {
     if (phase === 'running' || phase === 'pushing') return;
 
+    const runId = ++runIdRef.current;
     setPhase('running');
     setOutputLines([]);
     setChangedFiles([]);
     setStatusMessage('');
 
     const unsubscribe = window.electronAPI.onClaudeOutput((event) => {
+      if (runIdRef.current !== runId) return;
       addOutputLine(event);
 
       if (event.type === 'tool_use') {
@@ -33,12 +42,14 @@ export default function Editor() {
     });
 
     try {
-      const result = await window.electronAPI.startClaude({ shopPath, prompt, apiKey });
+      const result = await window.electronAPI.startClaude({ shopPath, prompt, apiKey, skillPrompt });
+      if (runIdRef.current !== runId) return; // inzwischen abgebrochen — Ergebnis verwerfen
       if (result.changedFiles?.length) {
         setChangedFiles(prev => [...new Set([...prev, ...result.changedFiles])]);
       }
       setPhase('awaiting');
     } catch (err) {
+      if (runIdRef.current !== runId) return; // inzwischen abgebrochen — Ergebnis verwerfen
       setPhase('error');
       setStatusMessage(String(err));
     } finally {
@@ -62,6 +73,7 @@ export default function Editor() {
   }
 
   async function handleCancel() {
+    runIdRef.current++;
     await window.electronAPI.cancelClaude();
     if (changedFiles.length > 0) {
       await window.electronAPI.discardChanges(shopPath);

@@ -1,10 +1,12 @@
-import { app, BrowserWindow, ipcMain, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron';
 import path from 'path';
 import { execSync } from 'child_process';
 import { setupClaudeHandlers } from './handlers/claude';
 import { setupGitHandlers } from './handlers/git';
 import { setupFileHandlers } from './handlers/files';
 import { setupShopHandlers } from './handlers/shop';
+import { setupShopifyDevHandlers } from './handlers/shopifyDev';
+import { setupSkillsHandlers } from './handlers/skills';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -55,6 +57,9 @@ app.whenReady().then(() => {
   setupGitHandlers();
   setupFileHandlers();
   setupShopHandlers();
+  setupShopifyDevHandlers(mainWindow!);
+  setupSkillsHandlers();
+  ipcMain.handle('shell:open-external', (_event, url: string) => shell.openExternal(url));
 });
 
 app.on('window-all-closed', () => {
